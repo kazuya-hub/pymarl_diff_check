@@ -72,10 +72,6 @@ def run(_run, _config, _log: lg.Logger):
 
     print("Exiting script")
 
-    # Making sure framework really exits
-    os._exit(os.EX_OK)
-
-
 def evaluate_sequential(args, runner):
 
     for _ in range(args.test_nepisode):
