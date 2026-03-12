@@ -72,15 +72,6 @@ def run(_run, _config, _log: lg.Logger):
 
     print("Exiting script")
 
-def evaluate_sequential(args, runner):
-
-    for _ in range(args.test_nepisode):
-        runner.run(test_mode=True)
-
-    if args.save_replay:
-        runner.save_replay()
-
-    runner.close_env()
 
 def run_sequential(args, logger: Logger):
     '''
@@ -262,6 +253,20 @@ def run_sequential(args, logger: Logger):
     # ----------------- トレーニング終了 -----------------
     runner.close_env()
     logger.console_logger.info("Finished Training")
+
+
+def evaluate_sequential(args, runner: EpisodeRunner):
+    '''
+    テストモードでエピソードを実行して評価する
+    '''
+
+    for _ in range(args.test_nepisode):
+        runner.run(test_mode=True)
+
+    if args.save_replay:
+        runner.save_replay()
+
+    runner.close_env()
 
 
 def args_sanity_check(config, _log):
