@@ -9,9 +9,9 @@ from utils.logging import Logger
 from utils.timehelper import time_left, time_str
 from os.path import dirname, abspath
 
-from learners import REGISTRY as le_REGISTRY
-from runners import REGISTRY as r_REGISTRY
-from controllers import REGISTRY as mac_REGISTRY
+from runners.episode_runner import EpisodeRunner
+from controllers.basic_controller import BasicMAC
+from learners.q_learner import QLearner
 from components.episode_buffer import ReplayBuffer
 from components.transforms import OneHot
 
@@ -76,7 +76,7 @@ def evaluate_sequential(args, runner):
 def run_sequential(args, logger):
 
     # Init runner so we can get env info
-    runner = r_REGISTRY[args.runner](args=args, logger=logger)
+    runner = EpisodeRunner(args=args, logger=logger)
 
     # Set up schemes and groups here
     env_info = runner.get_env_info()
@@ -105,13 +105,13 @@ def run_sequential(args, logger):
                           device="cpu" if args.buffer_cpu_only else args.device)
 
     # Setup multiagent controller here
-    mac = mac_REGISTRY[args.mac](buffer.scheme, groups, args)
+    mac = BasicMAC(buffer.scheme, groups, args)
 
     # Give runner the scheme
     runner.setup(scheme=scheme, groups=groups, preprocess=preprocess, mac=mac)
 
     # Learner
-    learner = le_REGISTRY[args.learner](mac, buffer.scheme, logger, args)
+    learner = QLearner(mac, buffer.scheme, logger, args)
 
     if args.use_cuda:
         learner.cuda()
