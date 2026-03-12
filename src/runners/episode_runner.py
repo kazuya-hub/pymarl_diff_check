@@ -26,6 +26,7 @@ class EpisodeRunner:
         # 環境
         self.env = FoodAllocationEnv(**self.args.env_args)
 
+        self.episode = 0
 
         # 最大タイムステップ数
         self.episode_limit = self.env.episode_limit
