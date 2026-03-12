@@ -1,5 +1,7 @@
 # from envs import REGISTRY as env_REGISTRY
 from functools import partial
+
+import wandb
 from components.episode_buffer import EpisodeBatch
 import numpy as np
 from controllers.basic_controller import BasicMAC
@@ -177,6 +179,8 @@ class EpisodeRunner:
             if hasattr(self.mac.action_selector, "epsilon"):
                 self.logger.log_stat(
                     "epsilon", self.mac.action_selector.epsilon, self.t_env)
+                wandb.log(
+                    {"epsilon": self.mac.action_selector.epsilon}, step=self.t_env)
             self.log_train_stats_t = self.t_env
 
         # バッチを返す
@@ -187,12 +191,17 @@ class EpisodeRunner:
         前回記録時からエピソードごとの報酬総和の平均・分散を記録
         """
         self.logger.log_stat("episode", self.episode, self.t_env)
+        wandb.log({"episode": self.episode}, step=self.t_env)
+
         # 報酬の総和の平均・分散
         total_reward_mean = np.mean(total_reward_history)
         self.logger.log_stat(prefix + "total_reward",
                              total_reward_mean, self.t_env)
         self.logger.log_stat(prefix + "return_std",
                              np.std(total_reward_history), self.t_env)
+
+        wandb.log({prefix + "total_reward": total_reward_mean}, step=self.t_env)
+
         # 総収益の履歴をクリア
         total_reward_history.clear()
 
@@ -202,6 +211,7 @@ class EpisodeRunner:
                 stat = value / sum_stats["n_episodes"]
                 self.logger.log_stat(prefix + key + "_mean",
                                      stat, self.t_env)
+                wandb.log({prefix + key: stat}, step=self.t_env)
 
         # env_infoの履歴をクリア
         sum_stats.clear()

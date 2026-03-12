@@ -19,6 +19,10 @@ from run import run
 # set to "no" if you want to see stdout/stderr in console
 # Sacredの標準出力設定 "sys"(Windows), "fd"(Linux), "no"
 SETTINGS["CAPTURE_MODE"] = "no"
+
+WANDB_PROJECT = "foodbank-qmix"
+WANDB_ENTITY = "lighthouse117"
+
 logger = get_logger()
 
 # Sacredで実験を定義
@@ -108,6 +112,20 @@ if __name__ == "__main__":
     file_obs_path = os.path.join(results_path, "sacred")
     ex.observers.append(FileStorageObserver.create(file_obs_path))
 
+    # ======= WandB用 =======
+    # 初期化
+    wandb.init(
+        project=WANDB_PROJECT,
+        entity=WANDB_ENTITY,
+        mode="online" if args.wandb else "disabled"
+    )
+    # パラメータを設定
+    wandb.config.update(config_dict)
+
+    # SacredにWandBのIDを記録
+    ex.add_config({
+        "wandb_id": wandb.run.id
+    })
 
     # Sacredの実験を実行
     ex.run()

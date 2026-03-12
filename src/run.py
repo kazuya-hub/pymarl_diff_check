@@ -6,6 +6,8 @@ import threading
 import torch as th
 import logging as lg
 from types import SimpleNamespace
+
+import wandb
 from utils.logging import Logger
 from utils.timehelper import time_left, time_str
 from os.path import dirname, abspath
