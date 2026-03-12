@@ -1,12 +1,15 @@
+from typing import List
 import torch as th
 import numpy as np
 from types import SimpleNamespace as SN
 
+from components.transforms import Transform
+
 
 class EpisodeBatch:
     def __init__(self,
-                 scheme,
-                 groups,
+                 scheme: dict,
+                 groups: dict,
                  batch_size,
                  max_seq_length,
                  data=None,
@@ -14,28 +17,41 @@ class EpisodeBatch:
                  device="cpu"):
         self.scheme = scheme.copy()
         self.groups = groups
-        self.batch_size = batch_size
-        self.max_seq_length = max_seq_length
+        self.batch_size = batch_size  # batch_size = 1
+        self.max_seq_length = max_seq_length  # 最大タイムステップ数
         self.preprocess = {} if preprocess is None else preprocess
         self.device = device
 
         if data is not None:
             self.data = data
         else:
+            # 名前空間
             self.data = SN()
             self.data.transition_data = {}
             self.data.episode_data = {}
-            self._setup_data(self.scheme, self.groups, batch_size, max_seq_length, self.preprocess)
+            self._setup_data(self.scheme, self.groups,
+                             batch_size, max_seq_length, self.preprocess)
 
-    def _setup_data(self, scheme, groups, batch_size, max_seq_length, preprocess):
+    def _setup_data(self, scheme: dict, groups: dict, batch_size, max_seq_length, preprocess: dict):
+        """
+        それぞれのデータのShapeを計算し、事前にバッチに最大ステップ数分の空のテンソルを作っておく
+        """
         if preprocess is not None:
+            # preprocess には　actions_onehot の情報が入っている
+            # preprocess = {
+            #     "actions": ("actions_onehot", [OneHot(out_dim=args.n_actions)])
+            # }
             for k in preprocess:
                 assert k in scheme
+                # "actions_onehot"
                 new_k = preprocess[k][0]
-                transforms = preprocess[k][1]
+
+                # [OneHot(out_dim=args.n_actions)]
+                transforms: List[Transform] = preprocess[k][1]
 
                 vshape = self.scheme[k]["vshape"]
                 dtype = self.scheme[k]["dtype"]
+
                 for transform in transforms:
                     vshape, dtype = transform.infer_output_info(vshape, dtype)
 
@@ -53,29 +69,42 @@ class EpisodeBatch:
             "filled": {"vshape": (1,), "dtype": th.long},
         })
 
+        # "group"で指定されているエージェントごとに存在するデータ（行動、観測など）は
+        # schemeで指定されているShape × エージェント数 になる
         for field_key, field_info in scheme.items():
-            assert "vshape" in field_info, "Scheme must define vshape for {}".format(field_key)
+            assert "vshape" in field_info, "Scheme must define vshape for {}".format(
+                field_key)
             vshape = field_info["vshape"]
+            # print(field_key, vshape)
             episode_const = field_info.get("episode_const", False)
             group = field_info.get("group", None)
             dtype = field_info.get("dtype", th.float32)
 
             if isinstance(vshape, int):
+                # シェイプをタプルの形に直す
                 vshape = (vshape,)
 
             if group:
-                assert group in groups, "Group {} must have its number of members defined in _groups_".format(group)
+                # エージェントごとの次元を追加
+                assert group in groups, "Group {} must have its number of members defined in _groups_".format(
+                    group)
                 shape = (groups[group], *vshape)
             else:
                 shape = vshape
 
             if episode_const:
-                self.data.episode_data[field_key] = th.zeros((batch_size, *shape), dtype=dtype, device=self.device)
+                self.data.episode_data[field_key] = th.zeros(
+                    (batch_size, *shape), dtype=dtype, device=self.device)
             else:
-                self.data.transition_data[field_key] = th.zeros((batch_size, max_seq_length, *shape), dtype=dtype, device=self.device)
+                # ゼロ埋めのテンソルを生成
+                self.data.transition_data[field_key] = th.zeros(
+                    (batch_size, max_seq_length, *shape), dtype=dtype, device=self.device)
+                # print("{}のひな形を追加 shape: {}".format(
+                #     field_key, self.data.transition_data[field_key].shape))
 
     def extend(self, scheme, groups=None):
-        self._setup_data(scheme, self.groups if groups is None else groups, self.batch_size, self.max_seq_length)
+        self._setup_data(scheme, self.groups if groups is None else groups,
+                         self.batch_size, self.max_seq_length)
 
     def to(self, device):
         for k, v in self.data.transition_data.items():
@@ -84,11 +113,28 @@ class EpisodeBatch:
             self.data.episode_data[k] = v.to(device)
         self.device = device
 
-    def update(self, data, bs=slice(None), ts=slice(None), mark_filled=True):
+    def update(self, data: dict, bs=slice(None), ts=slice(None), mark_filled=True):
+        """
+        バッチにデータを追加
+        data: 追加する辞書型データ
+        ts: タイムステップ
+        bs:
+        """
+        # print("バッチをアップデート:")
+        # pprint(data)
+
         slices = self._parse_slices((bs, ts))
+
+        # print("self.data: ")
+        # pprint(vars(self.data))
+
+        # 辞書データの各項目
         for k, v in data.items():
+            # データの項目が指定のものかを確認
+            # print(k)
             if k in self.data.transition_data:
                 target = self.data.transition_data
+
                 if mark_filled:
                     target["filled"][slices] = 1
                     mark_filled = False
@@ -97,28 +143,44 @@ class EpisodeBatch:
                 target = self.data.episode_data
                 _slices = slices[0]
             else:
-                raise KeyError("{} not found in transition or episode data".format(k))
+                raise KeyError(
+                    "{} not found in transition or episode data".format(k))
 
             dtype = self.scheme[k].get("dtype", th.float32)
-            v = th.tensor(v, dtype=dtype, device=self.device)
+            if not isinstance(v, th.Tensor):
+                v = th.tensor(v, dtype=dtype, device=self.device)
+
+            # データのシェイプを確認
             self._check_safe_view(v, target[k][_slices])
+
+            # 形を変形してあてはめる（= バッチに保存）
             target[k][_slices] = v.view_as(target[k][_slices])
 
+            # One-Hot用
             if k in self.preprocess:
                 new_k = self.preprocess[k][0]
                 v = target[k][_slices]
                 for transform in self.preprocess[k][1]:
+                    transform: Transform
+                    # 行動などをOne-Hotベクトルに変換
                     v = transform.transform(v)
+                # 形を変形してあてはめる（= バッチに保存）
                 target[new_k][_slices] = v.view_as(target[new_k][_slices])
 
     def _check_safe_view(self, v, dest):
+        """
+        バッチに追加するデータの形が正常かどうかをチェック
+        """
+        # print("Rreshape of {} to {}".format(v.shape, dest.shape))
         idx = len(v.shape) - 1
         for s in dest.shape[::-1]:
             if v.shape[idx] != s:
                 if s != 1:
-                    raise ValueError("Unsafe reshape of {} to {}".format(v.shape, dest.shape))
+                    raise ValueError(
+                        "Unsafe reshape of {} to {}".format(v.shape, dest.shape))
             else:
                 idx -= 1
+        # print("NO PROBLEM")
 
     def __getitem__(self, item):
         if isinstance(item, str):
@@ -142,7 +204,8 @@ class EpisodeBatch:
             new_scheme = {key: self.scheme[key] for key in item}
             new_groups = {self.scheme[key]["group"]: self.groups[self.scheme[key]["group"]]
                           for key in item if "group" in self.scheme[key]}
-            ret = EpisodeBatch(new_scheme, new_groups, self.batch_size, self.max_seq_length, data=new_data, device=self.device)
+            ret = EpisodeBatch(new_scheme, new_groups, self.batch_size,
+                               self.max_seq_length, data=new_data, device=self.device)
             return ret
         else:
             item = self._parse_slices(item)
@@ -155,7 +218,8 @@ class EpisodeBatch:
             ret_bs = self._get_num_items(item[0], self.batch_size)
             ret_max_t = self._get_num_items(item[1], self.max_seq_length)
 
-            ret = EpisodeBatch(self.scheme, self.groups, ret_bs, ret_max_t, data=new_data, device=self.device)
+            ret = EpisodeBatch(self.scheme, self.groups, ret_bs,
+                               ret_max_t, data=new_data, device=self.device)
             return ret
 
     def _get_num_items(self, indexing_item, max_size):
@@ -163,7 +227,7 @@ class EpisodeBatch:
             return len(indexing_item)
         elif isinstance(indexing_item, slice):
             _range = indexing_item.indices(max_size)
-            return 1 + (_range[1] - _range[0] - 1)//_range[2]
+            return 1 + (_range[1] - _range[0] - 1) // _range[2]
 
     def _new_data_sn(self):
         new_data = SN()
@@ -175,9 +239,10 @@ class EpisodeBatch:
         parsed = []
         # Only batch slice given, add full time slice
         if (isinstance(items, slice)  # slice a:b
-            or isinstance(items, int)  # int i
-            or (isinstance(items, (list, np.ndarray, th.LongTensor, th.cuda.LongTensor)))  # [a,b,c]
-            ):
+                    or isinstance(items, int)  # int i
+                    # [a,b,c]
+                    or (isinstance(items, (list, np.ndarray, th.LongTensor, th.cuda.LongTensor)))
+                ):
             items = (items, slice(None))
 
         # Need the time indexing to be contiguous
@@ -185,10 +250,10 @@ class EpisodeBatch:
             raise IndexError("Indexing across Time must be contiguous")
 
         for item in items:
-            #TODO: stronger checks to ensure only supported options get through
+            # TODO: stronger checks to ensure only supported options get through
             if isinstance(item, int):
                 # Convert single indices to slices
-                parsed.append(slice(item, item+1))
+                parsed.append(slice(item, item + 1))
             else:
                 # Leave slices and lists as is
                 parsed.append(item)
@@ -205,39 +270,72 @@ class EpisodeBatch:
 
 
 class ReplayBuffer(EpisodeBatch):
+    """
+    経験再生用バッファ（エピソードを蓄積しておくメモリ）
+    複数のEpisodeBatchを格納する、巨大な1つのEpisodeBatch
+    """
+
     def __init__(self, scheme, groups, buffer_size, max_seq_length, preprocess=None, device="cpu"):
-        super(ReplayBuffer, self).__init__(scheme, groups, buffer_size, max_seq_length, preprocess=preprocess, device=device)
+        # EpisodeBatchを継承
+        # 巨大な1つのEpisodeBatchをReplayBufferとして用いる
+        super(ReplayBuffer, self).__init__(scheme, groups, buffer_size,
+                                           max_seq_length, preprocess=preprocess, device=device)
+        # メモリのバッファサイズ（記憶できるエピソード数） = 巨大なEpisodeBatchのバッチサイズ
         self.buffer_size = buffer_size  # same as self.batch_size but more explicit
+        # 現在記憶しているエピソード数
         self.buffer_index = 0
         self.episodes_in_buffer = 0
 
-    def insert_episode_batch(self, ep_batch):
+    def insert_episode_batch(self, ep_batch: EpisodeBatch):
+        """
+        1つのエピソードバッチをリプレイバッファに保存
+        """
         if self.buffer_index + ep_batch.batch_size <= self.buffer_size:
+            # まだバッファが満杯でなければ
             self.update(ep_batch.data.transition_data,
-                        slice(self.buffer_index, self.buffer_index + ep_batch.batch_size),
+                        slice(self.buffer_index, self.buffer_index +
+                              ep_batch.batch_size),
                         slice(0, ep_batch.max_seq_length),
                         mark_filled=False)
             self.update(ep_batch.data.episode_data,
                         slice(self.buffer_index, self.buffer_index + ep_batch.batch_size))
+
+            # 現在のバッファのインデックスを更新（ep_batch.batch_size=1 なので +1）
             self.buffer_index = (self.buffer_index + ep_batch.batch_size)
-            self.episodes_in_buffer = max(self.episodes_in_buffer, self.buffer_index)
+            # バッファに含まれるエピソード数（並列の際を考慮）
+            self.episodes_in_buffer = max(
+                self.episodes_in_buffer, self.buffer_index)
+            # buffer_index が buffer_size を超えたらリセット
             self.buffer_index = self.buffer_index % self.buffer_size
             assert self.buffer_index < self.buffer_size
         else:
+            # バッファが満杯のとき
+            # 残り容量を計算
             buffer_left = self.buffer_size - self.buffer_index
+
+            # 分割してバッファに保存
             self.insert_episode_batch(ep_batch[0:buffer_left, :])
             self.insert_episode_batch(ep_batch[buffer_left:, :])
 
     def can_sample(self, batch_size):
+        """
+        バッファに十分にエピソードが溜まったか？
+        """
         return self.episodes_in_buffer >= batch_size
 
     def sample(self, batch_size):
+        """
+        バッファからエピソードを1つランダムに抽出
+        """
         assert self.can_sample(batch_size)
         if self.episodes_in_buffer == batch_size:
+            # サンプリングしたい数と溜まっている数が同じ
             return self[:batch_size]
         else:
             # Uniform sampling only atm
-            ep_ids = np.random.choice(self.episodes_in_buffer, batch_size, replace=False)
+            # ランダムにサンプリング
+            ep_ids = np.random.choice(
+                self.episodes_in_buffer, batch_size, replace=False)
             return self[ep_ids]
 
     def __repr__(self):
@@ -245,4 +343,3 @@ class ReplayBuffer(EpisodeBatch):
                                                                         self.buffer_size,
                                                                         self.scheme.keys(),
                                                                         self.groups.keys())
-
