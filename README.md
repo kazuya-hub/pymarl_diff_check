@@ -1,102 +1,99 @@
-```diff
-- Please pay attention to the version of SC2 you are using for your experiments. 
-- Performance is *not* always comparable between versions. 
-- The results in SMAC (https://arxiv.org/abs/1902.04043) use SC2.4.6.2.69232 not SC2.4.10.
-```
+# Deep Multi-agent Reinforcement Learning for Food Allocation Problem in Food Bank
 
-# Python MARL framework
+フードバンクにおける食品分配問題へのマルチエージェント深層強化学習アルゴリズム「QMIX」の適用
 
-PyMARL is [WhiRL](http://whirl.cs.ox.ac.uk)'s framework for deep multi-agent reinforcement learning and includes implementations of the following algorithms:
-- [**QMIX**: QMIX: Monotonic Value Function Factorisation for Deep Multi-Agent Reinforcement Learning](https://arxiv.org/abs/1803.11485)
-- [**COMA**: Counterfactual Multi-Agent Policy Gradients](https://arxiv.org/abs/1705.08926)
-- [**VDN**: Value-Decomposition Networks For Cooperative Multi-Agent Learning](https://arxiv.org/abs/1706.05296) 
-- [**IQL**: Independent Q-Learning](https://arxiv.org/abs/1511.08779)
-- [**QTRAN**: QTRAN: Learning to Factorize with Transformation for Cooperative Multi-Agent Reinforcement Learning](https://arxiv.org/abs/1905.05408)
+## ライブラリ
 
-PyMARL is written in PyTorch and uses [SMAC](https://github.com/oxwhirl/smac) as its environment.
+- 深層学習フレームワーク : PyTorch
+- 実験管理ツール : Sacred, Weights & Biases
 
-## Installation instructions
+## 論文
 
-Build the Dockerfile using 
-```shell
-cd docker
-bash build.sh
-```
+[QMIX: Monotonic Value Function Factorisation for Deep Multi-Agent Reinforcement Learning](https://arxiv.org/abs/1803.11485) (
+オックスフォード大学, 2018)
 
-Set up StarCraft II and SMAC:
-```shell
-bash install_sc2.sh
-```
+## 参考
 
-This will download SC2 into the 3rdparty folder and copy the maps necessary to run over.
+論文の著者が実装したレポジトリ [oxwhirl / **pymarl**](https://github.com/oxwhirl/pymarl)
 
-The requirements.txt file can be used to install the necessary packages into a virtual environment (not recomended).
+OpenAI Gym 形式のマルチエージェント環境 [koulanurag / **ma-gym**](https://github.com/koulanurag/ma-gym)
 
-## Run an experiment 
+## 使い方
 
-```shell
-python3 src/main.py --config=qmix --env-config=sc2 with env_args.map_name=2s3z
-```
+`python3 src/main.py --algo qmix --env checkers --wandb`
 
-The config files act as defaults for an algorithm or environment. 
+`--algo`: 使用するアルゴリズムを指定
 
-They are all located in `src/config`.
-`--config` refers to the config files in `src/config/algs`
-`--env-config` refers to the config files in `src/config/envs`
+`--env`: 使用する環境を指定
 
-To run experiments using the Docker container:
-```shell
-bash run.sh $GPU python3 src/main.py --config=qmix --env-config=sc2 with env_args.map_name=2s3z
-```
+`--wandb`: Weights & Biases を用いる
 
-All results will be stored in the `Results` folder.
+### ハイパーパラメータ
 
-The previous config files used for the SMAC Beta have the suffix `_beta`.
+config フォルダの YAML ファイル で管理
 
-## Saving and loading learnt models
+ベースは default.yaml
 
-### Saving models
+アルゴリズム特有のものは config/algorithms
 
-You can save the learnt models to disk by setting `save_model = True`, which is set to `False` by default. The frequency of saving models can be adjusted using `save_model_interval` configuration. Models will be saved in the result directory, under the folder called *models*. The directory corresponding each run will contain models saved throughout the experiment, each within a folder corresponding to the number of timesteps passed since starting the learning process.
+環境特有のものは config/environments
 
-### Loading models
+## 全体の構造＆流れ
 
-Learnt models can be loaded using the `checkpoint_path` parameter, after which the learning will proceed from the corresponding timestep. 
+## main.py
 
-## Watching StarCraft II replays
+Sacred(実験管理ツール) の `ex.run()` で `@ex.main my_main()` が呼び出される
 
-`save_replay` option allows saving replays of models which are loaded using `checkpoint_path`. Once the model is successfully loaded, `test_nepisode` number of episodes are run on the test mode and a .SC2Replay file is saved in the Replay directory of StarCraft II. Please make sure to use the episode runner if you wish to save a replay, i.e., `runner=episode`. The name of the saved replay file starts with the given `env_args.save_replay_prefix` (map_name if empty), followed by the current timestamp. 
+run.py の `run()`
 
-The saved replays can be watched by double-clicking on them or using the following command:
+## run.py
 
-```shell
-python -m pysc2.bin.play --norender --rgb_minimap_size 0 --replay NAME.SC2Replay
-```
+`run()` でログまわりの設定
 
-**Note:** Replays cannot be watched using the Linux version of StarCraft II. Please use either the Mac or Windows version of the StarCraft II client.
+`run_sequential()` → 学習プロセスのメイン関数
 
-## Documentation/Support
+諸々のクラスを初期化
 
-Documentation is a little sparse at the moment (but will improve!). Please raise an issue in this repo, or email [Tabish](mailto:tabish.rashid@cs.ox.ac.uk)
+最大ステップ数を超えるまで、エピソードごとのループ
 
-## Citing PyMARL 
+========================================================
 
-If you use PyMARL in your research, please cite the [SMAC paper](https://arxiv.org/abs/1902.04043).
+`EpisodeRunner.run()` でエピソードを実行
 
-*M. Samvelyan, T. Rashid, C. Schroeder de Witt, G. Farquhar, N. Nardelli, T.G.J. Rudner, C.-M. Hung, P.H.S. Torr, J. Foerster, S. Whiteson. The StarCraft Multi-Agent Challenge, CoRR abs/1902.04043, 2019.*
+`ReplayBuffer`にバッチを保存した後、サンプリング
 
-In BibTeX format:
+バッチを用いて `QLearner.train()` で学習
 
-```tex
-@article{samvelyan19smac,
-  title = {{The} {StarCraft} {Multi}-{Agent} {Challenge}},
-  author = {Mikayel Samvelyan and Tabish Rashid and Christian Schroeder de Witt and Gregory Farquhar and Nantas Nardelli and Tim G. J. Rudner and Chia-Man Hung and Philiph H. S. Torr and Jakob Foerster and Shimon Whiteson},
-  journal = {CoRR},
-  volume = {abs/1902.04043},
-  year = {2019},
-}
-```
+定期的にテストモード(greedy)で `EpisodeRunner.run()` を実行
 
-## License
+========================================================
 
-Code licensed under the Apache License v2.0
+## runners/ EpisodeRunner
+
+`run()` → 1 エピソード全体を実行してバッチを返す
+
+## components/ ReplayBuffer
+
+経験再生用メモリ（`EpisodeBatch`を継承）
+
+## learners/ QLearner
+
+ネットワークの学習処理を担当
+
+Agent Network & Mixing Network をまとめている
+
+`train()` → バッチデータをもとに学習
+
+## controllers/ BasicMAC
+
+マルチエージェントコントローラー（MAC）
+
+Agent Network（`RNNAgent`）の入出力を制御
+
+## modules/agents/ RNNAgent
+
+RNN（GRU）を用いた Agent Network (`torch.nn`)
+
+## modules/mixers/ QMixer
+
+HyperNetwork を用いた Mixing Network (`torch.nn`)
