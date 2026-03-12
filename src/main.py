@@ -10,6 +10,7 @@ import sys
 import torch as th
 from utils.logging import get_logger
 import yaml
+import argparse
 
 from run import run
 
@@ -81,11 +82,20 @@ if __name__ == '__main__':
             assert False, "default.yaml error: {}".format(exc)
 
     # Load algorithm and env base configs
-    env_config = _get_config(params, "--env-config", "envs")
-    alg_config = _get_config(params, "--config", "algs")
-    # config_dict = {**config_dict, **env_config, **alg_config}
-    config_dict = recursive_dict_update(config_dict, env_config)
-    config_dict = recursive_dict_update(config_dict, alg_config)
+    # 使用するアルゴリズムと環境設定を引数から読み込む
+    parser = argparse.ArgumentParser()
+    # アルゴリズム用
+    parser.add_argument("--algo", default="qmix",
+                        help="The algorithm to train the agent")
+    # 環境設定用
+    parser.add_argument("--env", default="foodbank",
+                        help="Which environment settings to load")
+
+    # WandBを使用する際は"--wandb"をつけて実行
+    parser.add_argument("--wandb", action="store_true")
+
+    # 引数を解析して取得
+    args = parser.parse_args()
 
     # now add all the config to sacred
     ex.add_config(config_dict)
