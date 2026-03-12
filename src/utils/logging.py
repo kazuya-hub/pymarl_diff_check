@@ -1,10 +1,12 @@
 from collections import defaultdict
 import logging
 import numpy as np
+import torch
+
 
 class Logger:
     def __init__(self, console_logger):
-        self.console_logger = console_logger
+        self.console_logger: logging.Logger = console_logger
 
         self.use_tb = False
         self.use_sacred = False
@@ -24,6 +26,8 @@ class Logger:
         self.use_sacred = True
 
     def log_stat(self, key, value, t, to_sacred=True):
+        if isinstance(value, torch.Tensor):
+            value = value.cpu()
         self.stats[key].append((t, value))
 
         if self.use_tb:
@@ -38,14 +42,16 @@ class Logger:
                 self.sacred_info[key] = [value]
 
     def print_recent_stats(self):
-        log_str = "Recent Stats | t_env: {:>10} | Episode: {:>8}\n".format(*self.stats["episode"][-1])
+        log_str = "Recent Stats | t_env: {:>10} | Episode: {:>8}\n".format(
+            *self.stats["episode"][-1])
         i = 0
         for (k, v) in sorted(self.stats.items()):
             if k == "episode":
                 continue
             i += 1
             window = 5 if k != "epsilon" else 1
-            item = "{:.4f}".format(np.mean([x[1] for x in self.stats[k][-window:]]))
+            item = "{:.4f}".format(
+                np.mean([x[1] for x in self.stats[k][-window:]]))
             log_str += "{:<25}{:>8}".format(k + ":", item)
             log_str += "\n" if i % 4 == 0 else "\t"
         self.console_logger.info(log_str)
