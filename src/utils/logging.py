@@ -59,13 +59,29 @@ class Logger:
 
 # set up a custom logger
 def get_logger():
+    """
+    Loggerの初期設定
+    """
     logger = logging.getLogger()
-    logger.handlers = []
-    ch = logging.StreamHandler()
-    formatter = logging.Formatter('[%(levelname)s %(asctime)s] %(name)s %(message)s', '%H:%M:%S')
-    ch.setFormatter(formatter)
-    logger.addHandler(ch)
-    logger.setLevel('DEBUG')
+    formatter = logging.Formatter(
+        '[%(levelname)s %(asctime)s] %(name)s %(message)s', '%H:%M:%S')
+    logger.setLevel(logging.DEBUG)
+
+    # コンソール出力用
+    stream_handler = logging.StreamHandler()
+    stream_handler.setFormatter(formatter)
+    # コンソールにはINFOレベル以上のみ出力する
+    stream_handler.setLevel(logging.INFO)
+
+    # ファイル出力用
+    logFilePath = "results/run_full.log"
+    # w+にしないと上書きされない
+    file_handler = logging.FileHandler(filename=logFilePath, mode="w+")
+    file_handler.setFormatter(formatter)
+    # ファイルにはすべて残す
+    file_handler.setLevel(logging.DEBUG)
+
+    logger.addHandler(file_handler)
+    logger.addHandler(stream_handler)
 
     return logger
-

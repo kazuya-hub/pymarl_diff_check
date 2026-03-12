@@ -1,12 +1,14 @@
+# ここの__main__関数が一番最初に実行される
+
 import numpy as np
 import os
-import collections
 from os.path import dirname, abspath
 from copy import deepcopy
 from sacred import Experiment, SETTINGS
+from sacred.run import Run
 from sacred.observers import FileStorageObserver
 from sacred.utils import apply_backspaces_and_linefeeds
-import sys
+import wandb
 import torch as th
 from utils.logging import get_logger
 import yaml
@@ -14,20 +16,29 @@ import argparse
 
 from run import run
 
-SETTINGS['CAPTURE_MODE'] = "fd" # set to "no" if you want to see stdout/stderr in console
+# set to "no" if you want to see stdout/stderr in console
+# Sacredの標準出力設定 "sys"(Windows), "fd"(Linux), "no"
+SETTINGS["CAPTURE_MODE"] = "no"
 logger = get_logger()
 
-ex = Experiment("pymarl")
+# Sacredで実験を定義
+ex = Experiment("foodbank_qmix")
 ex.logger = logger
 ex.captured_out_filter = apply_backspaces_and_linefeeds
 
 results_path = os.path.join(dirname(dirname(abspath(__file__))), "results")
 
+np.set_printoptions(precision=5, floatmode='maxprec_equal')
+np.set_printoptions(suppress=True)
+
 
 @ex.main
-def my_main(_run, _config, _log):
+def my_main(_run: Run, _config, _log):
+    """
+    Sacredで実験を実行すると最初に呼び出される
+    """
     # Setting the random seed throughout the modules
-    config = config_copy(_config)
+    config = deepcopy(_config)
     np.random.seed(config["seed"])
     th.manual_seed(config["seed"])
     config['env_args']['seed'] = config["seed"]
@@ -35,11 +46,11 @@ def my_main(_run, _config, _log):
     # run the framework
     run(_run, config, _log)
 
+    # ログファイルを記録
+    _run.add_artifact(os.path.join(results_path, "run_full.log"))  # Scared
+    # wandb.save(os.path.join(results_path, "run_full.log"),
+    #            policy="end")  # WandB
 
-def _get_config(params, arg_name, subfolder):
-    config_name = None
-    for _i, _v in enumerate(params):
-        if _v.split("=")[0] == arg_name:
 
 def _get_config_from_yaml(file_name, subfolder):
     """
@@ -88,12 +99,15 @@ if __name__ == "__main__":
     # print(yaml.dump(config_dict))
 
     # now add all the config to sacred
+    # Scaredにパラメータを設定
     ex.add_config(config_dict)
 
     # Save to disk by default for sacred
+    # Sacredのデータベース
     logger.info("Saving to FileStorageObserver in results/sacred.")
     file_obs_path = os.path.join(results_path, "sacred")
     ex.observers.append(FileStorageObserver.create(file_obs_path))
 
-    ex.run_commandline(params)
 
+    # Sacredの実験を実行
+    ex.run()

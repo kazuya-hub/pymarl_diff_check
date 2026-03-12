@@ -4,6 +4,7 @@ import pprint
 import time
 import threading
 import torch as th
+import logging as lg
 from types import SimpleNamespace
 from utils.logging import Logger
 from utils.timehelper import time_left, time_str
@@ -122,6 +123,10 @@ def run_sequential(args, logger: Logger):
         "actions": ("actions_onehot", [OneHot(out_dim=args.n_actions)])
     }
 
+    pprint.pprint("scheme: {}".format(scheme))
+    pprint.pprint("groups: {}".format(groups))
+    pprint.pprint("preprocess: {}".format(preprocess))
+
     # 経験再生用バッファ
     buffer = ReplayBuffer(scheme, groups, args.buffer_size, env_info["episode_limit"] + 1,
                           preprocess=preprocess,
@@ -227,8 +232,14 @@ def run_sequential(args, logger: Logger):
             last_time = time.time()
 
             last_test_T = runner.t_env
+
+            print_log = True
             for _ in range(n_test_runs):
-                runner.run(test_mode=True)
+                # 複数回テスト
+                # 初回のみログ
+                runner.run(episode=episode, test_mode=True,
+                           print_log=print_log)
+                print_log = False
 
         if args.save_model and (runner.t_env - model_save_time >= args.save_model_interval or model_save_time == 0):
             model_save_time = runner.t_env

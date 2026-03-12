@@ -151,33 +151,57 @@ class EpisodeRunner:
 
         # ファイル名用
         log_prefix = "test_" if test_mode else ""
-        cur_stats.update({k: cur_stats.get(k, 0) + env_info.get(k, 0) for k in set(cur_stats) | set(env_info)})
-        cur_stats["n_episodes"] = 1 + cur_stats.get("n_episodes", 0)
-        cur_stats["ep_length"] = self.t + cur_stats.get("ep_length", 0)
+
+        # sum_statsにenv_infoの値を加算していく
+        sum_stats.update({k: sum_stats.get(k, 0) + env_info.get(k, 0)
+                          for k in set(sum_stats) | set(env_info)})
+
+        # 何エピソード分の和かわかるようにn_episodesを加算していく
+        sum_stats["n_episodes"] = 1 + sum_stats.get("n_episodes", 0)
+        sum_stats["episode_length"] = self.t + \
+            sum_stats.get("episode_length", 0)
 
         # 累計タイムステップを蓄積（テスト時以外）
         if not test_mode:
             self.t_env += self.t
 
-        cur_returns.append(episode_return)
+        # エピソード総収益の履歴を更新
+        total_reward_history.append(total_reward)
 
         if test_mode and (len(self.test_returns) == self.args.test_nepisode):
-            self._log(cur_returns, cur_stats, log_prefix)
+            # テストの際のログ
+            self._log(total_reward_history, sum_stats, log_prefix)
         elif self.t_env - self.log_train_stats_t >= self.args.runner_log_interval:
-            self._log(cur_returns, cur_stats, log_prefix)
+            # 定期的にログをとる
+            self._log(total_reward_history, sum_stats, log_prefix)
             if hasattr(self.mac.action_selector, "epsilon"):
-                self.logger.log_stat("epsilon", self.mac.action_selector.epsilon, self.t_env)
+                self.logger.log_stat(
+                    "epsilon", self.mac.action_selector.epsilon, self.t_env)
             self.log_train_stats_t = self.t_env
 
         # バッチを返す
         return self.batch
 
-    def _log(self, returns, stats, prefix):
-        self.logger.log_stat(prefix + "return_mean", np.mean(returns), self.t_env)
-        self.logger.log_stat(prefix + "return_std", np.std(returns), self.t_env)
-        returns.clear()
+    def _log(self, total_reward_history: list, sum_stats: dict, prefix):
+        """
+        前回記録時からエピソードごとの報酬総和の平均・分散を記録
+        """
+        self.logger.log_stat("episode", self.episode, self.t_env)
+        # 報酬の総和の平均・分散
+        total_reward_mean = np.mean(total_reward_history)
+        self.logger.log_stat(prefix + "total_reward",
+                             total_reward_mean, self.t_env)
+        self.logger.log_stat(prefix + "return_std",
+                             np.std(total_reward_history), self.t_env)
+        # 総収益の履歴をクリア
+        total_reward_history.clear()
 
-        for k, v in stats.items():
-            if k != "n_episodes":
-                self.logger.log_stat(prefix + k + "_mean" , v/stats["n_episodes"], self.t_env)
-        stats.clear()
+        # env_infoの値の総和を記録したエピソード数で割る
+        for key, value in sum_stats.items():
+            if key != "n_episodes":
+                stat = value / sum_stats["n_episodes"]
+                self.logger.log_stat(prefix + key + "_mean",
+                                     stat, self.t_env)
+
+        # env_infoの履歴をクリア
+        sum_stats.clear()
