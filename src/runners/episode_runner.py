@@ -120,7 +120,9 @@ class EpisodeRunner:
             # 行動を出力して、環境からフィードバックを得る
             # 返り値 = 報酬，エピソードが終了したか，環境情報
             reward, terminated, env_info = self.env.step(actions[0])
-            episode_return += reward
+
+            # このエピソードの総収益
+            total_reward += reward
 
             # 遷移後の情報
             post_transition_data = {
@@ -128,7 +130,8 @@ class EpisodeRunner:
                 "actions": actions,
                 # 獲得した報酬
                 "reward": [(reward,)],
-                "terminated": [(terminated != env_info.get("episode_limit", False),)],
+                # エピソード終了の原因が目的達成による時のみTrue（最大回数を超えて終了した場合はFalse）
+                "terminated": [(terminated != env_info.get("timeout", False),)],
             }
 
             # 遷移後の情報もバッチに追加
