@@ -3,6 +3,7 @@ from components.episode_buffer import EpisodeBatch
 from modules.mixers.vdn import VDNMixer
 from modules.mixers.qmix import QMixer
 import torch as th
+from torch.optim import RMSprop, Adam
 from controllers.basic_controller import BasicMAC
 from utils.logging import Logger
 
@@ -24,15 +25,19 @@ class QLearner:
         self.mixer = None
         if args.mixer is not None:
             if args.mixer == "vdn":
+                pass
                 self.mixer = VDNMixer()
             elif args.mixer == "qmix":
+                pass
                 self.mixer = QMixer(args)
             else:
                 raise ValueError("Mixer {} not recognised.".format(args.mixer))
             self.params += list(self.mixer.parameters())
             self.target_mixer = copy.deepcopy(self.mixer)
 
-        self.optimiser = RMSprop(params=self.params, lr=args.lr, alpha=args.optim_alpha, eps=args.optim_eps)
+        # self.optimiser = RMSprop(
+        #     params=self.params, lr=args.lr, alpha=args.optim_alpha, eps=args.optim_eps)
+        self.optimiser = Adam(params=self.params, lr=args.lr)
 
         # a little wasteful to deepcopy (e.g. duplicates action selector), but should work for any MAC
         self.target_mac = copy.deepcopy(mac)
