@@ -5,6 +5,10 @@ import wandb
 from components.episode_buffer import EpisodeBatch
 import numpy as np
 from controllers.basic_controller import BasicMAC
+
+# from smac.env import StarCraft2Env
+# from envs.checkers import Checkers
+from envs.foodbank.food_allocation import FoodAllocationEnv
 from utils.logging import Logger
 
 
