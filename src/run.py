@@ -193,7 +193,10 @@ def run_sequential(args, logger: Logger):
     while runner.t_env <= args.t_max:
 
         # Run for a whole episode at a time
-        episode_batch = runner.run(test_mode=False)
+        # １つのエピソード全体を実行してバッチを取得
+        episode_batch = runner.run(episode=episode, test_mode=False)
+
+        # 経験再生バッファにエピソードを保存
         buffer.insert_episode_batch(episode_batch)
 
         # バッファに十分溜まったら
@@ -247,10 +250,9 @@ def run_sequential(args, logger: Logger):
         #     # use appropriate filenames to do critics, optimizer states
         #     learner.save_models(save_path)
 
-        episode += args.batch_size_run
+        episode += 1
 
         if (runner.t_env - last_log_T) >= args.log_interval:
-            logger.log_stat("episode", episode, runner.t_env)
             logger.print_recent_stats()
             last_log_T = runner.t_env
 
